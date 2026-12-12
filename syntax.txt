@@ -1,0 +1,7 @@
+target "C:\Users\Admin\Documents\MyProjects\Challenge projects\rename later\test_folder"
+grab ".pdf"
+move "C:\Users\Admin\Documents\MyProjects\Challenge projects\rename later\test_folder\TextPDFs"
+
+target "C:\Users\Admin\Documents\MyProjects\Challenge projects\rename later\test_folder"
+grab ".txt"
+move "C:\Users\Admin\Documents\MyProjects\Challenge projects\rename later\test_folder\Texts"

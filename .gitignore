@@ -1,0 +1,29 @@
+# Compiled binaries and build artifacts
+*.exe
+*.out
+*.app
+*.o
+*.obj
+*.pdb
+*.ilk
+*.dll
+*.so
+*.dylib
+build/
+cmake-build-*/
+
+# IDE and editor files
+.vscode/
+.vs/
+*.vcxproj*
+*.sln
+.idea/
+*.swp
+*.swo
+
+# Local test workspace
+test_folder/
+
+# OS-generated files
+.DS_Store
+Thumbs.db
