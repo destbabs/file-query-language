@@ -1,215 +1,219 @@
-# include<iostream>
-# include <filesystem>
-# include <string>
-# include <fstream>
-# include <sstream>
-# include <vector>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <system_error>
+#include <vector>
 
 namespace fs = std::filesystem;
 
+const fs::path script = "synax.txt"; // add a custom extension
 
+enum class TokenType { KEYWORD, STRING, UNKNOWN, END_OF_FILE };
 
-fs::path script = "syntax.txt"; // add a custom extension 
-
-
-enum class TokenType {KEYWORD, STRING,UNKNOWN, END_OF_FILE};
-
-struct Token{ 
+struct Token {
     TokenType type;
     std::string value;
 };
 
-std::string tokenTypetoString(TokenType type){ // convert token type to string
-    switch (type)
-    {
-    case TokenType::KEYWORD: return "KEYWORD";
-    case TokenType::STRING:      return "STRING";
-    case TokenType::UNKNOWN:     return "UNKNOWN";
-    case TokenType::END_OF_FILE: return "END_OF_FILE";
-    default:                     return "INVALID";
-    }
+struct Job {
+    std::string targetFolder;
+    std::string extension;
+    std::string moveTo;
+    std::string copyTo;
+    std::string deleteFrom;
+};
+
+[[noreturn]] void fail(const std::string& message) {
+    std::cerr << message << '\n';
+    std::exit(1);
 }
 
-std::ifstream open_file(fs::path script){
-    std:: ifstream file(script);
-    if (!file.is_open()){
-        std::cerr <<"error : cant open";
-        return {};
-    }
-    return file;
-}
+std::vector<Token> Lexer(const fs::path& path) {
+    std::ifstream file(path);
+    if (!file) fail("Error: can't open " + path.string());
 
-
-std::vector<Token> Lexer(fs::path script){ // tokenizes
-
+    const std::string keywords[] = {"target", "grab", "move", "delete", "Copy"};
     std::vector<Token> tokens;
-
-    std::string KEYWORDS[3] = {"target", "grab", "move"}; // available keyword 
-    
-    std::ifstream file = open_file(script);
-
     std::string word;
 
-    while (file >> word) { // read a word at a time from file
+    while (file >> word) {
         bool isKeyword = false;
+        for (const auto& kw : keywords) {
+            if (word == kw) isKeyword = true;
+        }
 
-        for (std::string kw : KEYWORDS) { // check for keyword
-            if (word == kw) {
-                isKeyword = true;
-                break;
-            }
-        }
         if (isKeyword) {
-            tokens.push_back({TokenType::KEYWORD, word}); // ading to the vector
-        }
-        else if (word.size() >= 2 && word.front() == '"' && word.back() == '"') {
-            std::string cleanStr = word.substr(1, word.size() - 2); // extract the main string 
-            tokens.push_back({TokenType::STRING, cleanStr});
-        }
-        else if (word.front() == '"') {
-            // Handle multi-word quoted string- check for begining '"' and ending '"'
-            std::string quoted = word.substr(1);
-            bool closed = false;
-            while (file >> word) {
-                if (!word.empty() && word.back() == '"') {
-                    quoted += " " + word.substr(0, word.size() - 1);
-                    closed = true;
-                    break;
-                }
-                quoted += " " + word;
-            }
-            if (closed) {
-                tokens.push_back({TokenType::STRING, quoted});
+            tokens.push_back({TokenType::KEYWORD, word});
+        } else if (word.front() == '"') {
+            std::string text = word.substr(1);
+            char c;
+            // Read up to the closing quote, keeping spaces exactly as written
+            if (text.empty() || text.back() != '"') {
+                while (file.get(c) && c != '"' && c != '\n') text += c;
+                if (!file || c != '"') fail("Syntax Error: unterminated quoted string");
             } else {
-                tokens.push_back({TokenType::UNKNOWN, "unterminated quoted string"});
-                break;
+                text.pop_back();
             }
-        }
-        else {
+            tokens.push_back({TokenType::STRING, text});
+        } else {
             tokens.push_back({TokenType::UNKNOWN, word});
         }
     }
-    tokens.push_back({TokenType::END_OF_FILE,"" });
-
-    // for (const auto& t : tokens) {  // for printing out tokens
-    //     std::cout << "{ Type: " << tokenTypetoString(t.type)<< ", Value: \"" << t.value << "\" }\n";
-    // }
-
-
+    tokens.push_back({TokenType::END_OF_FILE, ""});
     return tokens;
 }
 
-Token peek(std::vector<Token> tokens, int current){
-    return tokens[current];
-}
-
-struct Job{
-    std::string targetFolder;
-    std::string extension;
-    std::string destination;
-};
-
-Job Parser(std::vector<Token> tokens){
+Job Parser(const std::vector<Token>& tokens) {
     Job job;
-    int current = 0;
-    while (current < tokens.size()){
-        Token current_token = peek(tokens, current);
-        if (current_token.type == TokenType::END_OF_FILE){
-            break;
-        }
+    std::size_t current = 0;
 
-        if (tokenTypetoString(current_token.type) != "KEYWORD"){
-            std::cerr<< "Expected a command keyword, got " << current_token.value;
-            break;
-        }
+    while (tokens[current].type != TokenType::END_OF_FILE) {
+        const Token& command = tokens[current++];
+        if (command.type != TokenType::KEYWORD)
+            fail("Syntax Error: expected a command, got " + command.value);
 
-        if (current_token.value == "target"){
-            current++;
-            if (current >= tokens.size() || tokens[current].type != TokenType::STRING)
-            {
-                std::cerr << "Syntax Error: Expected a folder path in quotes after 'target'";
-                break;
-            }
+        const Token& argument = tokens[current];
+        if (argument.type != TokenType::STRING || argument.value.empty())
+            fail("Syntax Error: expected a quoted value after '" + command.value + "'");
+        current++;
 
-            job.targetFolder = tokens[current].value;
-            current++;
-        }
-
-        else if (current_token.value == "grab"){
-            current++;
-            if (current >= tokens.size() || tokens[current].type != TokenType::STRING)
-            {
-                std::cerr << "Syntax Error: Expected a file extension in quotes after 'grab'";
-                break;
-            }
-
-            job.extension = tokens[current].value;
-            current++;
-        }
-
-        else if (current_token.value == "move"){
-            current++;
-            if (current >= tokens.size() || tokens[current].type != TokenType::STRING)
-            {
-                std::cerr << "Syntax Error: Expected a destination path in quotes after 'move'";
-                break;
-            }
-
-            job.destination = tokens[current].value;
-            current++;
-        }
-
-        else{
-            std::cerr << "Syntax Error: unknown command '" + current_token.value + "'";
-                break;
-        }
-       
+        if (command.value == "target") job.targetFolder = argument.value;
+        else if (command.value == "grab") job.extension = argument.value;
+        else if (command.value == "move") job.moveTo = argument.value;
+        else if (command.value == "Copy") job.copyTo = argument.value;
+        else job.deleteFrom = argument.value;
     }
 
-    if(job.targetFolder == "" || job.extension ==""|| job.destination==""){
-            std::cerr << "Script Error: Missing command";
-        }
-    
+    if (job.targetFolder.empty() || job.extension.empty())
+        fail("Script Error: 'target' and 'grab' are required");
+    if (job.moveTo.empty() && job.copyTo.empty() && job.deleteFrom.empty())
+        fail("Script Error: need 'move', 'Copy' or 'delete'");
+    if (job.extension.front() != '.')
+        fail("Script Error: extension must start with a dot, like \".txt\"");
+
     return job;
 }
 
-
-int executeJob(Job job){
-
-    fs::path targetFolder = job.targetFolder;
-    fs::path destination = job.destination;
-
-    if (!fs::exists(targetFolder) || !fs::is_directory(targetFolder)) {
-        std::cerr << "Invalid target folder.\n";
-        return 1;
-    }
-
-    if (fs::exists(destination) && !fs::is_directory(destination)) {
-        std::cerr << "Invalid destination folder.\n";
-        return 1;
-    }
-
-    if(!fs::exists(destination)){
-        fs::create_directory(destination);
-    }
-
-    for(const auto& path : fs::directory_iterator(targetFolder)){
-        if (path.path().extension() == job.extension){
-            fs::path destinationPath = destination / path.path().filename();
-            fs::rename(path,destinationPath);
-        }
-    }    
-    return 0;
+void prepareFolder(const fs::path& source, const fs::path& folder) {
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    if (ec || !fs::is_directory(folder)) fail("Invalid folder: " + folder.string());
+    if (fs::equivalent(source, folder, ec))
+        fail("Destination is the same as the target folder");
 }
 
-int main(){
-    std::vector<Token> tokens = Lexer(script);
-    std::cout<< "\nTokening successful\n";
-    Job job = Parser(tokens);
-    std::cout<< "\nParsing successful\n";
-    std::cout<< "-targetFolder :" + job.targetFolder + "\n-extension :" + job.extension +"\n-destination :" + job.destination << "\n";
-    if (executeJob(job) == 0) {
-        std::cout << "Done";
+// Searches subfolders too. Folders listed in 'skip' are not entered
+std::vector<fs::path> findMatches(const fs::path& folder, const std::string& extension,
+                                  const std::vector<std::string>& skip = {}) {
+    std::vector<fs::path> matches;
+    for (auto it = fs::recursive_directory_iterator(folder);
+         it != fs::recursive_directory_iterator(); ++it) {
+        if (it->is_directory()) {
+            for (const auto& other : skip) {
+                std::error_code ec;
+                if (!other.empty() && fs::equivalent(it->path(), other, ec))
+                    it.disable_recursion_pending();
+            }
+        } else if (it->is_regular_file() && it->path().extension() == extension) {
+            matches.push_back(it->path());
+        }
     }
-    return 0;
+    return matches;
+}
+
+// Runs last. Removes only matching files, never folders
+int deleteStep(const Job& job) {
+    const fs::path folder = job.deleteFrom;
+    if (!fs::is_directory(folder)) fail("Invalid delete folder: " + folder.string());
+    std::error_code ec;
+    if (!job.copyTo.empty() && fs::equivalent(folder, job.copyTo, ec))
+        fail("Not deleting: that would remove the copies just made");
+
+    const auto matches = findMatches(folder, job.extension);
+    if (matches.empty()) return 0;
+
+    for (const auto& file : matches) std::cout << "  " << file.string() << '\n';
+    std::cout << "Permanently delete these " << matches.size() << " file(s)? (y/n): ";
+    std::string answer;
+    std::cin >> answer;
+    if (answer != "y") {
+        std::cout << "Nothing deleted\n";
+        return 0;
+    }
+
+    int result = 0;
+    for (const auto& file : matches) {
+        fs::remove(file, ec);
+        if (ec) {
+            std::cerr << "Could not delete " << file << ": " << ec.message() << '\n';
+            result = 1;
+        }
+    }
+    return result;
+}
+
+int executeJob(const Job& job) {
+    const fs::path source = job.targetFolder;
+    if (!fs::is_directory(source)) fail("Invalid target folder");
+
+    if (!job.copyTo.empty()) prepareFolder(source, job.copyTo);
+    if (!job.moveTo.empty()) prepareFolder(source, job.moveTo);
+
+    const auto matches = findMatches(source, job.extension, {job.copyTo, job.moveTo});
+
+    int result = 0;
+    for (const auto& file : matches) {
+        std::error_code ec;
+        // Path inside the target folder, e.g. "week1/notes.pdf"
+        const fs::path relative = file.lexically_relative(source);
+
+        // Order: copy first, then move
+        if (!job.copyTo.empty()) {
+            // Never overwrites: an existing file is reported as an error
+            const fs::path newCopy = fs::path(job.copyTo) / relative;
+            fs::create_directories(newCopy.parent_path(), ec);
+            if (!ec) fs::copy_file(file, newCopy, ec);
+            if (ec) {
+                std::cerr << "Could not copy " << file << ": " << ec.message() << '\n';
+                result = 1;
+                continue; // keep the original if the copy failed
+            }
+        }
+
+        if (!job.moveTo.empty()) {
+            const fs::path newPath = fs::path(job.moveTo) / relative;
+            if (fs::exists(newPath)) {
+                std::cerr << "Skipped, already exists: " << newPath << '\n';
+                result = 1;
+                continue;
+            }
+            fs::create_directories(newPath.parent_path(), ec);
+            if (!ec) fs::rename(file, newPath, ec);
+        }
+
+        if (ec) {
+            std::cerr << "Failed on " << file << ": " << ec.message() << '\n';
+            result = 1;
+        }
+    }
+
+    if (!job.deleteFrom.empty()) {
+        if (result != 0) std::cerr << "Delete skipped because of the errors above\n";
+        else result = deleteStep(job);
+    }
+    return result;
+}
+
+int main() {
+    try {
+        const Job job = Parser(Lexer(script));
+        const int result = executeJob(job);
+        if (result == 0) std::cout << "Done\n";
+        return result;
+    } catch (const fs::filesystem_error& error) {
+        std::cerr << "File error: " << error.what() << '\n';
+        return 1;
+    }
 }

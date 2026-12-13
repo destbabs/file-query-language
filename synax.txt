@@ -1,0 +1,6 @@
+target "/home/alade/Desktop/Opengl/rename later/CYBERSECURITY DOCX"
+grab ".pdf"
+Copy "/home/alade/Desktop/rename later/CYBER"
+move "/home/alade/Desktop/Opengl/rename later/CYBER22"
+delete "/home/alade/Desktop/rename later/CYBERSECURITY DOCX"
+
